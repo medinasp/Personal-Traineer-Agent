@@ -12,6 +12,11 @@
     },
     "android": {
       "package": "com.medina.meutreino",
+      "permissions": [
+        "POST_NOTIFICATIONS",
+        "USE_FULL_SCREEN_INTENT",
+        "VIBRATE"
+      ],
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",

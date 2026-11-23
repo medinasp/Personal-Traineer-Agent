@@ -45,10 +45,19 @@ class SetsSave(BaseModel):
     """Salva (substitui) todas as series de um exercicio na sessao."""
 
     sets: list[SetLogIn]
+    notes: str | None = None  # observacao livre deste exercicio nesta sessao
+
+
+class ExerciseNoteRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    exercise_id: int
+    notes: str | None
 
 
 class SessionDetail(SessionRead):
     set_logs: list[SetLogRead]
+    exercise_notes: list[ExerciseNoteRead] = []
 
 
 class LastSet(BaseModel):

@@ -48,7 +48,7 @@ def delete(session_id: int, db: Session = Depends(get_db)) -> None:
 def save_sets(
     session_id: int, exercise_id: int, body: SetsSave, db: Session = Depends(get_db)
 ) -> list[SetLogRead]:
-    return service.save_sets(db, session_id, exercise_id, body.sets)
+    return service.save_sets(db, session_id, exercise_id, body.sets, body.notes)
 
 
 @router.get(

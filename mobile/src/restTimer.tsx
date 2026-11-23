@@ -1,88 +1,113 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { AppState } from "react-native";
 
-import { hideRestNotification, showRestNotification } from "./restNotification";
+import { cancelRest, hideCountdown, scheduleRest } from "./restNotification";
 
-const BG_LIMIT_MS = 5 * 60 * 1000; // 5 min em segundo plano => para sozinho
+export const DEFAULT_REST = 90; // 1:30 padrão
+const MIN_REST = 5;
+const MAX_REST = 60 * 60;
+
+function clamp(s: number): number {
+  return Math.max(MIN_REST, Math.min(MAX_REST, Math.round(s)));
+}
 
 interface RestTimerValue {
-  elapsed: number; // segundos
+  remaining: number; // segundos restantes
+  duration: number; // alvo configurado (s)
   running: boolean;
-  toggle: () => void;
-  stop: () => void;
+  toggle: () => void; // iniciar/pausar
+  reset: () => void; // volta ao alvo, parado
+  setDuration: (s: number) => void;
+  addSeconds: (delta: number) => void;
 }
 
 const Ctx = createContext<RestTimerValue | null>(null);
 
 /**
- * Cronometro de descanso GLOBAL: nao para ao sair da tela.
- * Tempo derivado de timestamp (preciso mesmo em background).
- * Se ficar >= 5 min em segundo plano sem ser parado, para sozinho no marco dos 5 min.
+ * Cronômetro de descanso REGRESSIVO e global (não para ao sair da tela).
+ * Baseado em timestamp (preciso em background). Ao zerar, uma notificação
+ * agendada dispara sozinha, sobrepondo a tela (ver restNotification).
  */
 export function RestTimerProvider({ children }: { children: ReactNode }) {
+  const [duration, setDurationState] = useState(DEFAULT_REST);
   const [running, setRunning] = useState(false);
-  const [accumulated, setAccumulated] = useState(0); // segundos ja contados (antes do trecho atual)
-  const startedAt = useRef<number | null>(null); // epoch ms do inicio do trecho atual
-  const bgAt = useRef<number | null>(null);
-  const [, tick] = useState(0); // forca re-render p/ atualizar o display
+  const deadline = useRef<number | null>(null); // epoch ms do fim, quando rodando
+  const [paused, setPaused] = useState(DEFAULT_REST); // restante quando parado
+  const [, tick] = useState(0);
 
   // tick de UI enquanto roda
   useEffect(() => {
     if (!running) return;
-    const iv = setInterval(() => tick((x) => x + 1), 500);
+    const iv = setInterval(() => tick((x) => x + 1), 250);
     return () => clearInterval(iv);
   }, [running]);
 
-  // limite de 5 min em background
+  const remaining =
+    running && deadline.current != null
+      ? Math.max(0, Math.round((deadline.current - Date.now()) / 1000))
+      : paused;
+
+  // chegou a zero com o app aberto -> para (o alerta agendado já dispara sozinho)
   useEffect(() => {
-    const sub = AppState.addEventListener("change", (st) => {
-      if (st === "background" || st === "inactive") {
-        if (running) bgAt.current = Date.now();
-      } else if (st === "active") {
-        if (running && bgAt.current != null) {
-          const bgMs = Date.now() - bgAt.current;
-          if (bgMs >= BG_LIMIT_MS) {
-            // parou sozinho no marco dos 5 min
-            const stopAt = bgAt.current + BG_LIMIT_MS;
-            const total = accumulated + Math.floor((stopAt - (startedAt.current ?? stopAt)) / 1000);
-            setAccumulated(total);
-            startedAt.current = null;
-            setRunning(false);
-            void hideRestNotification();
-          }
-          bgAt.current = null;
-        }
-      }
-    });
-    return () => sub.remove();
-  }, [running, accumulated]);
-
-  const elapsed =
-    accumulated +
-    (running && startedAt.current ? Math.floor((Date.now() - startedAt.current) / 1000) : 0);
-
-  function toggle() {
-    if (running) {
-      const now = Date.now();
-      setAccumulated((a) => a + Math.floor((now - (startedAt.current ?? now)) / 1000));
-      startedAt.current = null;
+    if (running && remaining <= 0) {
+      deadline.current = null;
+      setPaused(0);
       setRunning(false);
-      void hideRestNotification();
+      void hideCountdown(); // só tira a contagem fixa; o alerta de fim já disparou e deve permanecer
+    }
+  }, [running, remaining]);
+
+  function start() {
+    const secs = remaining > 0 ? remaining : duration; // se zerado, reinicia do alvo
+    const dl = Date.now() + secs * 1000;
+    deadline.current = dl;
+    setPaused(secs);
+    setRunning(true);
+    void scheduleRest(dl);
+  }
+  function pause() {
+    const rem = remaining;
+    deadline.current = null;
+    setPaused(rem);
+    setRunning(false);
+    void cancelRest();
+  }
+  function toggle() {
+    if (running) pause();
+    else start();
+  }
+  function reset() {
+    deadline.current = null;
+    setRunning(false);
+    setPaused(duration);
+    void cancelRest();
+  }
+  function setDuration(s: number) {
+    const v = clamp(s);
+    setDurationState(v);
+    if (running) {
+      const dl = Date.now() + v * 1000;
+      deadline.current = dl;
+      setPaused(v);
+      void scheduleRest(dl);
     } else {
-      startedAt.current = Date.now();
-      setRunning(true);
-      // timestamp = "zero" do cronometro = agora menos o que ja foi acumulado
-      void showRestNotification(Date.now() - accumulated * 1000);
+      setPaused(v);
     }
   }
-  function stop() {
-    startedAt.current = null;
-    setAccumulated(0);
-    setRunning(false);
-    void hideRestNotification();
+  function addSeconds(delta: number) {
+    if (running && deadline.current != null) {
+      const dl = Math.max(Date.now() + 1000, deadline.current + delta * 1000);
+      deadline.current = dl;
+      void scheduleRest(dl);
+    } else {
+      setPaused((r) => clamp(r + delta));
+    }
   }
 
-  return <Ctx.Provider value={{ elapsed, running, toggle, stop }}>{children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider value={{ remaining, duration, running, toggle, reset, setDuration, addSeconds }}>
+      {children}
+    </Ctx.Provider>
+  );
 }
 
 export function useRestTimer(): RestTimerValue {

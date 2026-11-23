@@ -126,6 +126,16 @@ async function importIfNeeded(): Promise<void> {
           sl.weight_kg,
         ]);
       }
+      for (const en of sessDetails.get(s.id)?.exercise_notes ?? []) {
+        const localEx = exMap.get(en.exercise_id);
+        if (localEx == null || en.notes == null) continue;
+        await run("INSERT INTO exercise_note (session_id,exercise_id,notes,updated_at) VALUES (?,?,?,?)", [
+          localSess,
+          localEx,
+          en.notes,
+          now,
+        ]);
+      }
     }
 
     await run(
@@ -234,7 +244,11 @@ async function pushAll(): Promise<void> {
       "SELECT set_number, reps, weight_kg FROM set_log WHERE session_id = ? AND exercise_id = ? ORDER BY set_number",
       [d.session_id, d.exercise_id],
     );
-    await sessionsApi.saveSets(sessSid, exSid, sets);
+    const noteRow = await first<{ notes: string | null }>(
+      "SELECT notes FROM exercise_note WHERE session_id = ? AND exercise_id = ?",
+      [d.session_id, d.exercise_id],
+    );
+    await sessionsApi.saveSets(sessSid, exSid, sets, noteRow?.notes ?? null);
     await run("DELETE FROM dirty_sets WHERE session_id = ? AND exercise_id = ?", [d.session_id, d.exercise_id]);
   }
 

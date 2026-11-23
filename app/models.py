@@ -102,6 +102,7 @@ class WorkoutSession(Base):
     set_logs: Mapped[list["SetLog"]] = relationship(
         back_populates="session", cascade="all, delete-orphan"
     )
+    exercise_notes: Mapped[list["SetLogNote"]] = relationship(cascade="all, delete-orphan")
 
 
 class SetLog(Base):
@@ -128,6 +129,24 @@ class SetLog(Base):
 
     session: Mapped["WorkoutSession"] = relationship(back_populates="set_logs")
     exercise: Mapped["Exercise"] = relationship(back_populates="set_logs")
+
+
+class SetLogNote(Base):
+    """Observacao livre de um exercicio numa sessao (1 por par sessao+exercicio)."""
+
+    __tablename__ = "set_log_note"
+    __table_args__ = (
+        UniqueConstraint("session_id", "exercise_id", name="uq_set_log_note"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[int] = mapped_column(
+        ForeignKey("workout_session.id", ondelete="CASCADE"), nullable=False
+    )
+    exercise_id: Mapped[int] = mapped_column(
+        ForeignKey("exercise.id", ondelete="RESTRICT"), nullable=False
+    )
+    notes: Mapped[str | None] = mapped_column(Text)
 
 
 class ChatConversation(Base):

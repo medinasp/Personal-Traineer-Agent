@@ -44,8 +44,12 @@ export async function enqueueSaveSets(ref: number, exerciseId: number, sets: Set
   await sessionsRepo.saveSets(ref, exerciseId, sets);
   kick();
 }
-export async function saveLocalSessionNotes(sessionId: number, notes: string | null): Promise<void> {
-  await sessionsRepo.setNotes(sessionId, notes);
+export async function saveLocalExerciseNote(
+  sessionId: number,
+  exerciseId: number,
+  notes: string | null,
+): Promise<void> {
+  await sessionsRepo.setExerciseNote(sessionId, exerciseId, notes);
   kick();
 }
 

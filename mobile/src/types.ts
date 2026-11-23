@@ -68,6 +68,7 @@ export interface SetLog {
 
 export interface SessionDetail extends WorkoutSession {
   set_logs: SetLog[];
+  exercise_notes?: { exercise_id: number; notes: string | null }[];
 }
 
 export interface LastSet {

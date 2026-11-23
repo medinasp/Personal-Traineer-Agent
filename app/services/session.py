@@ -3,7 +3,7 @@ from datetime import datetime
 from sqlalchemy.orm import Session
 
 from app.errors import ConflictError, NotFoundError
-from app.models import SetLog, WorkoutSession
+from app.models import SetLog, SetLogNote, WorkoutSession
 from app.repositories import exercise as exercise_repo
 from app.repositories import session as repo
 from app.repositories import workout as workout_repo
@@ -62,7 +62,7 @@ def update_notes(db: Session, session_id: int, notes: str | None) -> WorkoutSess
 
 
 def save_sets(
-    db: Session, session_id: int, exercise_id: int, sets: list[SetLogIn]
+    db: Session, session_id: int, exercise_id: int, sets: list[SetLogIn], notes: str | None = None
 ) -> list[SetLog]:
     _require_session(db, session_id)
     if exercise_repo.get(db, exercise_id) is None:
@@ -82,7 +82,28 @@ def save_sets(
         )
         for s in sets
     ]
-    return repo.replace_sets(db, session_id, exercise_id, rows)
+    saved = repo.replace_sets(db, session_id, exercise_id, rows)
+    _upsert_note(db, session_id, exercise_id, notes)
+    return saved
+
+
+def _upsert_note(db: Session, session_id: int, exercise_id: int, notes: str | None) -> None:
+    existing = (
+        db.query(SetLogNote)
+        .filter_by(session_id=session_id, exercise_id=exercise_id)
+        .one_or_none()
+    )
+    clean = notes if (notes and notes.strip()) else None
+    if clean is None:
+        if existing is not None:
+            db.delete(existing)
+            db.commit()
+        return
+    if existing is None:
+        db.add(SetLogNote(session_id=session_id, exercise_id=exercise_id, notes=clean))
+    else:
+        existing.notes = clean
+    db.commit()
 
 
 def get_last(

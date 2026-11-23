@@ -12,10 +12,11 @@ import {
   View,
 } from "react-native";
 
+import { sessionsRepo } from "../db/repos";
 import { useExerciseHistory } from "../hooks/useExerciseHistory";
 import { useSession } from "../hooks/useSessions";
 import type { TodayScreenProps } from "../navigation/types";
-import { createLocalSession, enqueueSaveSets } from "../offline/outbox";
+import { createLocalSession, enqueueSaveSets, saveLocalExerciseNote } from "../offline/outbox";
 import type { SetLogIn } from "../types";
 import { radius, useTheme } from "../theme";
 import { Button } from "../ui/Button";
@@ -105,6 +106,30 @@ export function ExerciseLogScreen({ route, navigation }: TodayScreenProps<"Exerc
     setReady(true);
   }, [ready, session.isLoading, history.isLoading, session.data, exerciseId, targetSets, prior]);
 
+  // observacao DESTE exercicio (por sessao+exercicio), salva com debounce
+  const [note, setNote] = useState("");
+  const noteRef = useRef("");
+  noteRef.current = note;
+  const noteSeeded = useRef(false);
+  const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (noteSeeded.current) return;
+    noteSeeded.current = true;
+    void sessionsRepo.getExerciseNote(sessionId, exerciseId).then(setNote);
+  }, [sessionId, exerciseId]);
+  function saveNote() {
+    if (noteTimer.current) {
+      clearTimeout(noteTimer.current);
+      noteTimer.current = null;
+    }
+    void saveLocalExerciseNote(sessionId, exerciseId, noteRef.current);
+  }
+  function onNote(v: string) {
+    setNote(v);
+    if (noteTimer.current) clearTimeout(noteTimer.current);
+    noteTimer.current = setTimeout(saveNote, 500);
+  }
+
   // detecta o treino mais recente em que o peso maximo MUDOU vs. o anterior (subiu ou caiu)
   const change = useMemo(() => {
     const tops = (history.data ?? [])
@@ -178,6 +203,10 @@ export function ExerciseLogScreen({ route, navigation }: TodayScreenProps<"Exerc
       if (timer.current || dirtyRef.current) {
         void enqueueSaveSets(sessionId, exerciseId, buildSets(rowsRef.current));
       }
+      if (noteTimer.current) {
+        clearTimeout(noteTimer.current);
+        void saveLocalExerciseNote(sessionId, exerciseId, noteRef.current);
+      }
     };
   }, []);
 
@@ -241,6 +270,18 @@ export function ExerciseLogScreen({ route, navigation }: TodayScreenProps<"Exerc
           })}
 
           <Button label="Adicionar série" icon="add" variant="ghost" onPress={addRow} />
+        </Collapsible>
+
+        <Collapsible title="Observação" icon="create-outline" defaultOpen>
+          <TextInput
+            style={[styles.noteInput, { backgroundColor: c.inputBg, borderColor: c.border, color: c.text }]}
+            value={note}
+            onChangeText={onNote}
+            onBlur={saveNote}
+            placeholder="Como foi este exercício? Dor, pegada, sensação…"
+            placeholderTextColor={c.textMuted}
+            multiline
+          />
         </Collapsible>
 
         {change && (
@@ -333,6 +374,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     fontSize: 16,
     textAlign: "center",
+  },
+  noteInput: {
+    borderWidth: 1,
+    borderRadius: radius.sm,
+    padding: 12,
+    fontSize: 15,
+    minHeight: 60,
+    textAlignVertical: "top",
   },
   footer: { padding: 16 },
   saved: { fontSize: 14, fontWeight: "700", textAlign: "center", marginBottom: 8 },

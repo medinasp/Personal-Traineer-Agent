@@ -1,58 +1,112 @@
 /**
- * Notificação fixa do cronômetro de descanso (Android): fica presa na barra
- * e "tica" nativamente (chronometer) enquanto o descanso corre — igual ao
- * relógio do Android. Some quando o descanso pausa/para.
+ * Notificações do descanso (Android, via Notifee):
+ *  - COUNTDOWN: notificação fixa (ongoing) que conta REGRESSIVO até o alvo, ticando
+ *    nativamente em segundo plano.
+ *  - ALERTA: notificação AGENDADA (trigger por timestamp) que dispara sozinha quando
+ *    o tempo zera — mesmo com o app minimizado/fechado — com som, vibração e
+ *    full-screen (sobrepõe a tela). É o que faltava antes (não havia evento de fim).
  */
-import notifee, { AndroidImportance } from "@notifee/react-native";
+import notifee, { AndroidImportance, TriggerType, type TimestampTrigger } from "@notifee/react-native";
 import { Platform } from "react-native";
 
-const ID = "rest-timer";
-let channelId: string | null = null;
+const COUNTDOWN_ID = "rest-countdown";
+const END_ID = "rest-end";
+let countdownChannel: string | null = null;
+let alertChannel: string | null = null;
 let ready = false;
 
 async function ensure(): Promise<boolean> {
   if (Platform.OS !== "android") return false;
   if (!ready) {
     await notifee.requestPermission();
-    channelId = await notifee.createChannel({
+    countdownChannel = await notifee.createChannel({
       id: "rest",
-      name: "Descanso",
-      importance: AndroidImportance.LOW, // sem som/heads-up: só fixa na barra, ticando
+      name: "Descanso (contagem)",
+      importance: AndroidImportance.LOW, // silenciosa: só fixa na barra, ticando
+    });
+    alertChannel = await notifee.createChannel({
+      id: "rest-alert",
+      name: "Fim do descanso",
+      importance: AndroidImportance.HIGH, // som + heads-up/full-screen
+      vibration: true,
     });
     ready = true;
   }
   return true;
 }
 
-/** Mostra/atualiza a notificação fixa. `startMs` = epoch de quando o tempo "zero" ocorreu. */
-export async function showRestNotification(startMs: number): Promise<void> {
+/** Mostra a contagem fixa E agenda o alerta de fim para `deadlineMs`. */
+export async function scheduleRest(deadlineMs: number): Promise<void> {
   try {
     if (!(await ensure())) return;
+    await cancelRest();
+
+    // 1) notificação fixa, regressiva até o alvo
     await notifee.displayNotification({
-      id: ID,
+      id: COUNTDOWN_ID,
       title: "Descanso",
-      body: "Toque para voltar ao treino",
       android: {
-        channelId: channelId!,
-        ongoing: true, // fixa: não desliza pra fora
+        channelId: countdownChannel!,
+        ongoing: true,
         onlyAlertOnce: true,
-        showChronometer: true, // tica sozinho (nativo), mesmo em segundo plano
-        chronometerDirection: "up",
-        timestamp: startMs,
+        showChronometer: true,
+        chronometerDirection: "down",
+        timestamp: deadlineMs,
         smallIcon: "ic_launcher",
-        pressAction: { id: "default" }, // toca -> volta ao app
+        pressAction: { id: "default" },
         importance: AndroidImportance.LOW,
       },
     });
+
+    // 2) alerta agendado — dispara sozinho ao zerar, sobrepondo a tela
+    if (deadlineMs > Date.now() + 500) {
+      const trigger: TimestampTrigger = {
+        type: TriggerType.TIMESTAMP,
+        timestamp: deadlineMs,
+        alarmManager: { allowWhileIdle: true },
+      };
+      await notifee.createTriggerNotification(
+        {
+          id: END_ID,
+          title: "Descanso acabou!",
+          body: "Bora pra próxima série.",
+          android: {
+            channelId: alertChannel!,
+            importance: AndroidImportance.HIGH,
+            smallIcon: "ic_launcher",
+            sound: "default",
+            vibrationPattern: [300, 500, 300, 500],
+            fullScreenAction: { id: "default" }, // sobrepõe a tela
+            pressAction: { id: "default" },
+            autoCancel: true,
+            timeoutAfter: 60000,
+          },
+        },
+        trigger,
+      );
+    }
   } catch {
-    /* sem permissão / indisponível: cronômetro segue funcionando dentro do app */
+    /* sem permissão/indisponível: o cronômetro segue dentro do app */
   }
 }
 
-export async function hideRestNotification(): Promise<void> {
+/** Cancela SÓ a contagem fixa (usar ao zerar: o alerta de fim deve permanecer). */
+export async function hideCountdown(): Promise<void> {
   if (Platform.OS !== "android") return;
   try {
-    await notifee.cancelNotification(ID);
+    await notifee.cancelNotification(COUNTDOWN_ID);
+  } catch {
+    /* ignora */
+  }
+}
+
+/** Cancela a contagem fixa e o alerta agendado. */
+export async function cancelRest(): Promise<void> {
+  if (Platform.OS !== "android") return;
+  try {
+    await notifee.cancelNotification(COUNTDOWN_ID);
+    await notifee.cancelTriggerNotification(END_ID);
+    await notifee.cancelNotification(END_ID);
   } catch {
     /* ignora */
   }

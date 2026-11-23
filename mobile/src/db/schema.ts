@@ -117,6 +117,16 @@ CREATE TABLE IF NOT EXISTS chat_message (
   created_at TEXT NOT NULL
 );
 
+-- Observacao por exercicio em uma sessao (ex.: "senti dor no ombro no supino").
+-- Sincroniza junto com as series (mesmo par sessao+exercicio).
+CREATE TABLE IF NOT EXISTS exercise_note (
+  session_id INTEGER NOT NULL,
+  exercise_id INTEGER NOT NULL,
+  notes TEXT,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (session_id, exercise_id)
+);
+
 CREATE INDEX IF NOT EXISTS ix_we_workout ON workout_exercise(workout_id);
 CREATE INDEX IF NOT EXISTS ix_sl_session ON set_log(session_id);
 CREATE INDEX IF NOT EXISTS ix_sess_workout ON workout_session(workout_id);

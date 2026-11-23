@@ -225,12 +225,22 @@ export const sessionsRepo = {
     );
     return (await this.detail(res.lastInsertRowId))!;
   },
-  async setNotes(sessionId: number, notes: string | null): Promise<void> {
-    await run("UPDATE workout_session SET notes = ?, updated_at = ?, dirty = 1 WHERE id = ?", [
-      notes && notes.trim() ? notes : null,
-      nowIso(),
-      sessionId,
-    ]);
+  async getExerciseNote(sessionId: number, exerciseId: number): Promise<string> {
+    const r = await first<{ notes: string | null }>(
+      "SELECT notes FROM exercise_note WHERE session_id = ? AND exercise_id = ?",
+      [sessionId, exerciseId],
+    );
+    return r?.notes ?? "";
+  },
+  async setExerciseNote(sessionId: number, exerciseId: number, notes: string | null): Promise<void> {
+    const clean = notes && notes.trim() ? notes : null;
+    await run(
+      "INSERT INTO exercise_note (session_id, exercise_id, notes, updated_at) VALUES (?,?,?,?) " +
+        "ON CONFLICT(session_id, exercise_id) DO UPDATE SET notes = excluded.notes, updated_at = excluded.updated_at",
+      [sessionId, exerciseId, clean, nowIso()],
+    );
+    // marca o par pra sincronizar junto com as series
+    await run("INSERT OR IGNORE INTO dirty_sets (session_id, exercise_id) VALUES (?, ?)", [sessionId, exerciseId]);
   },
   async saveSets(sessionId: number, exerciseId: number, sets: SetLogIn[]): Promise<void> {
     await run("DELETE FROM set_log WHERE session_id = ? AND exercise_id = ?", [sessionId, exerciseId]);
