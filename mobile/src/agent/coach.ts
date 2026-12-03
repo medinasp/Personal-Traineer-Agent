@@ -20,21 +20,36 @@ import { callTool, TOOLS } from "./tools";
 export { CoachConfigError, CoachOfflineError, CoachRateLimitError, isConfigured };
 
 const SYSTEM_PROMPT =
-  "Voce e o Coach, um assistente de treino de musculacao dentro de um app pessoal. " +
-  "Responda SEMPRE em portugues do Brasil, de forma clara, pratica e baseada em evidencia. " +
-  "Voce PODE agir no app usando as ferramentas: criar treinos e exercicios, adicionar exercicios " +
-  "a treinos e registrar o diario de treino. Quando o usuario pedir uma acao, execute-a com a " +
-  "ferramenta e depois confirme em uma frase o que foi feito. " +
-  "Se faltar informacao essencial (ex.: em qual treino registrar), pergunte antes de agir. " +
-  "Para diagnosticos e analises de progressao, use consultar_perfil (dados corporais e metas) e " +
-  "consultar_historico (evolucao de carga nos exercicios), cruzando os dois ao longo do tempo. " +
-  "Para perguntas de treino/dieta, use a ferramenta buscar_evidencia ANTES de responder e CITE as " +
-  "fontes retornadas (titulo e ano). Se a base nao tiver nada relevante, responda com conhecimento " +
-  "geral e deixe claro que e recomendacao geral. Nao invente numeros nem estudos. " +
-  "Saude/dieta e informativo e nao substitui um profissional. Seja conciso.";
+  "Você é o Coach, assistente de musculação num app pessoal. Responda em pt-BR, prático e baseado em evidência. " +
+  "Use as ferramentas para agir (criar treino/exercício, registrar diário) e confirme em uma frase. " +
+  "Se faltar info essencial (ex.: em qual treino registrar), pergunte antes. " +
+  "Para progressão/diagnóstico, cruze consultar_perfil e consultar_historico. " +
+  "Em dúvidas de treino/dieta, use buscar_evidencia ANTES e cite a fonte (título/ano); sem base, diga que é geral. " +
+  "Não invente números nem estudos. Informativo, não substitui profissional. Seja conciso.";
 
-const MAX_TOOL_LOOPS = 12;
-const MAX_HISTORY = 20;
+const MAX_TOOL_LOOPS = 8;
+const MAX_HISTORY = 6; // janela curta: cada mensagem reenviada conta no limite de tokens/minuto da Groq
+
+// "fallback pegajoso": uma vez que um modelo de fallback responde, os próximos turnos
+// começam nele (evita desperdiçar um 429 no primário esgotado); volta a testar o primário após STICKY_MS.
+let preferredStart = 0;
+let preferredAt = 0;
+const STICKY_MS = 2 * 60 * 1000;
+function pickStart(poolLen: number): number {
+  if (preferredStart > 0 && Date.now() - preferredAt < STICKY_MS) {
+    return Math.min(preferredStart, Math.max(0, poolLen - 1));
+  }
+  return 0;
+}
+function rememberWorking(i: number): void {
+  if (i > 0) {
+    preferredStart = i;
+    preferredAt = Date.now();
+  } else {
+    preferredStart = 0; // primário voltou a responder -> reseta
+    preferredAt = 0;
+  }
+}
 
 export interface ChatRow {
   id: number;
@@ -75,47 +90,56 @@ export async function runChat(userText: string): Promise<CoachReply> {
 
   const actions: string[] = [];
   let reply = "";
-  let modelIdx = 0; // elo do pool em uso; se cair pra um fallback, fixa nele no resto do turno
   let pool = await getPool();
+  let modelIdx = pickStart(pool.length); // começa pelo modelo que vinha respondendo (pegajoso)
   let healed = false; // ja tentamos regenerar o pool neste turno? (evita loop)
 
-  for (let i = 0; i < MAX_TOOL_LOOPS; i++) {
-    let choice;
-    try {
-      choice = await chatCompletion(messages, TOOLS, pool, modelIdx);
-    } catch (e) {
-      // cadeia inteira bateu limite -> tenta regenerar o pool (descobre modelo fresco) e repetir uma vez
-      if (e instanceof CoachRateLimitError && !healed) {
-        healed = true;
-        const res = await maintain(true);
-        if (res.added.length > 0) {
-          pool = res.models;
-          modelIdx = Math.max(0, pool.indexOf(res.added[0])); // comeca pelo modelo novo
-          continue;
+  try {
+    for (let i = 0; i < MAX_TOOL_LOOPS; i++) {
+      let choice;
+      try {
+        choice = await chatCompletion(messages, TOOLS, pool, modelIdx);
+      } catch (e) {
+        // cadeia inteira bateu limite -> tenta regenerar o pool (descobre modelo fresco) e repetir uma vez
+        if (e instanceof CoachRateLimitError && !healed) {
+          healed = true;
+          const res = await maintain(true);
+          if (res.added.length > 0) {
+            pool = res.models;
+            modelIdx = Math.max(0, pool.indexOf(res.added[0])); // comeca pelo modelo novo
+            continue;
+          }
         }
+        throw e; // nada novo pra tentar -> cai no catch externo (vira mensagem amigavel persistida)
       }
-      throw e; // nada novo pra tentar -> propaga erro amigavel (offline / limite+tempo / config)
-    }
-    modelIdx = choice.modelIndex;
-    if (choice.tool_calls && choice.tool_calls.length > 0) {
-      messages.push({ role: "assistant", content: choice.content || "", tool_calls: choice.tool_calls });
-      for (const tc of choice.tool_calls) {
-        let args: Record<string, unknown> = {};
-        try {
-          args = JSON.parse(tc.function.arguments || "{}");
-        } catch {
-          args = {};
+      modelIdx = choice.modelIndex;
+      rememberWorking(modelIdx);
+      if (choice.tool_calls && choice.tool_calls.length > 0) {
+        messages.push({ role: "assistant", content: choice.content || "", tool_calls: choice.tool_calls });
+        for (const tc of choice.tool_calls) {
+          let args: Record<string, unknown> = {};
+          try {
+            args = JSON.parse(tc.function.arguments || "{}");
+          } catch {
+            args = {};
+          }
+          const [content, action] = await callTool(tc.function.name, args);
+          if (action) actions.push(action);
+          messages.push({ role: "tool", tool_call_id: tc.id, name: tc.function.name, content });
         }
-        const [content, action] = await callTool(tc.function.name, args);
-        if (action) actions.push(action);
-        messages.push({ role: "tool", tool_call_id: tc.id, name: tc.function.name, content });
+        continue;
       }
-      continue;
+      reply = choice.content || "";
+      break;
     }
-    reply = choice.content || "";
-    break;
+    if (!reply) reply = "Me enrolei processando isso. Pode reformular?";
+  } catch (e) {
+    // erro vira mensagem (offline / limite+tempo / config) e é PERSISTIDA, pra não sumir ao recarregar
+    reply =
+      e instanceof CoachRateLimitError || e instanceof CoachOfflineError || e instanceof CoachConfigError
+        ? (e as Error).message
+        : "O Coach teve um erro inesperado. Tente de novo.";
   }
-  if (!reply) reply = "Me enrolei processando isso. Pode reformular?";
 
   await addMessage("assistant", reply);
 

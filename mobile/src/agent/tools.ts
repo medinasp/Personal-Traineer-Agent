@@ -11,12 +11,18 @@ function norm(s: string): string {
   return s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").trim();
 }
 
+/** Só match EXATO (normalizado). Usado na criação, p/ não achar falso-positivo. */
+async function findExerciseExact(name: string): Promise<Exercise | null> {
+  const alvo = norm(name);
+  return (await exercisesRepo.list(false)).find((e) => norm(e.name) === alvo) ?? null;
+}
+
 async function findExercise(name: string): Promise<Exercise | null> {
   const alvo = norm(name);
   const exs = await exercisesRepo.list(false);
-  for (const e of exs) if (norm(e.name) === alvo) return e;
-  for (const e of exs) if (alvo.includes(norm(e.name)) || norm(e.name).includes(alvo)) return e;
-  return null;
+  // exato; senao, o NOME contem o termo (ex.: "supino" acha "supino reto").
+  // Só essa direção: evita "panturrilha livre" casar com "panturrilha".
+  return exs.find((e) => norm(e.name) === alvo) ?? exs.find((e) => norm(e.name).includes(alvo)) ?? null;
 }
 
 async function findOrCreateExercise(name: string): Promise<Exercise> {
@@ -26,9 +32,7 @@ async function findOrCreateExercise(name: string): Promise<Exercise> {
 async function findWorkout(name: string): Promise<Workout | null> {
   const alvo = norm(name);
   const ws = await workoutsRepo.list(true);
-  for (const w of ws) if (norm(w.name) === alvo) return w;
-  for (const w of ws) if (alvo.includes(norm(w.name)) || norm(w.name).includes(alvo)) return w;
-  return null;
+  return ws.find((w) => norm(w.name) === alvo) ?? ws.find((w) => norm(w.name).includes(alvo)) ?? null;
 }
 
 type Result = { content: unknown; action: string | null };
@@ -60,7 +64,7 @@ const IMPL: Record<string, (args: Record<string, unknown>) => Promise<Result>> =
   async criar_exercicio(args) {
     const nome = String(args.nome ?? "").trim();
     const grupo = args.grupo_muscular != null ? String(args.grupo_muscular) : null;
-    if (await findExercise(nome)) {
+    if (await findExerciseExact(nome)) {
       return { content: { ok: false, motivo: `Exercicio '${nome}' ja existe` }, action: null };
     }
     const e = await exercisesRepo.create({ name: nome, muscle_group: grupo });
@@ -229,7 +233,7 @@ export const TOOLS: ToolDef[] = [
     type: "function",
     function: {
       name: "criar_treino",
-      description: "Cria um treino. Pode ja incluir uma lista de exercicios (por nome); os que nao existirem sao criados.",
+      description: "Cria um treino, opcionalmente já com exercícios (por nome).",
       parameters: { type: "object", properties: { nome: { type: "string" }, exercicios: { type: "array", items: { type: "string" } } }, required: ["nome"] },
     },
   },
@@ -249,7 +253,7 @@ export const TOOLS: ToolDef[] = [
     type: "function",
     function: {
       name: "registrar_diario",
-      description: "Registra no diario os exercicios feitos hoje (reps e peso por serie). Reusa a sessao do dia se ja existir.",
+      description: "Registra no diário os exercícios de hoje (reps e peso por série); reusa a sessão do dia.",
       parameters: {
         type: "object",
         properties: {
@@ -274,7 +278,7 @@ export const TOOLS: ToolDef[] = [
     type: "function",
     function: {
       name: "consultar_perfil",
-      description: "Dados pessoais do usuario: altura, sexo, metas/objetivos e o historico de medidas corporais (peso, % gordura, massa muscular, etc.). Use para diagnosticos e analise de progressao corporal.",
+      description: "Perfil (altura, sexo, metas) e medidas corporais (peso, %gordura, etc.). Use p/ diagnóstico e progressão.",
       parameters: { type: "object", properties: {} },
     },
   },
@@ -282,7 +286,7 @@ export const TOOLS: ToolDef[] = [
     type: "function",
     function: {
       name: "buscar_evidencia",
-      description: "Busca na base de estudos cientificos (hipertrofia, emagrecimento, nutricao). Use ANTES de responder perguntas de treino/dieta e CITE as fontes retornadas (titulo/ano/url).",
+      description: "Base de estudos (treino/dieta). Use ANTES de responder e CITE as fontes (título/ano).",
       parameters: { type: "object", properties: { query: { type: "string", description: "pergunta/tema a buscar" } }, required: ["query"] },
     },
   },

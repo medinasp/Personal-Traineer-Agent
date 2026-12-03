@@ -13,9 +13,7 @@
     "android": {
       "package": "com.medina.meutreino",
       "permissions": [
-        "POST_NOTIFICATIONS",
-        "USE_FULL_SCREEN_INTENT",
-        "VIBRATE"
+        "POST_NOTIFICATIONS"
       ],
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
