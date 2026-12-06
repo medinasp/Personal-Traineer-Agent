@@ -1,3 +1,7 @@
+// Marcador da versão/build instalada (atualizado a cada build). Mostrado no rodapé
+// da tela inicial pra você saber exatamente qual build está no aparelho.
+export const BUILD_INFO = "2026-12-06 · alarme exato + versão visível";
+
 // URL base da API. Defina EXPO_PUBLIC_API_URL no .env (ver .env.example).
 // No emulador/celular use o IP da sua maquina na LAN, nao "localhost".
 export const API_URL =

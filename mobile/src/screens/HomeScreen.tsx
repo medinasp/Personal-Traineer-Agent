@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSessionsList } from "../hooks/useSessions";
 import { useWorkouts } from "../hooks/useWorkouts";
 import { useOutbox } from "../offline/useOutbox";
+import { BUILD_INFO } from "../config";
 import type { RootTabProps } from "../navigation/types";
 import { PersonalDataModal } from "../ui/PersonalDataModal";
 import { SyncModal } from "../ui/SyncModal";
@@ -146,6 +147,8 @@ export function HomeScreen({ navigation }: RootTabProps<"Inicio">) {
         <Shortcut icon="sync-outline" label="Sincronizar com meu computador" onPress={() => setShowSync(true)} />
       </View>
 
+      <Text style={[styles.version, { color: c.textMuted }]}>Meu Treino · {BUILD_INFO}</Text>
+
       <PersonalDataModal visible={showData} onClose={() => setShowData(false)} />
       <SyncModal visible={showSync} onClose={() => setShowSync(false)} />
     </ScrollView>
@@ -235,4 +238,5 @@ const styles = StyleSheet.create({
   },
   shortcutLabel: { flex: 1, fontSize: 16, fontWeight: "500" },
   divider: { height: StyleSheet.hairlineWidth, marginLeft: 64 },
+  version: { fontSize: 11, textAlign: "center", marginTop: 18, opacity: 0.7 },
 });
