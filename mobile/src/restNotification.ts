@@ -7,7 +7,7 @@
  * som, sem vibração. Banner em vez de tela cheia, igual em qualquer versão do
  * Android. Não há notificação fixa de contagem.
  */
-import notifee, { AndroidImportance, TriggerType, type TimestampTrigger } from "@notifee/react-native";
+import notifee, { AlarmType, AndroidImportance, TriggerType, type TimestampTrigger } from "@notifee/react-native";
 import { Platform } from "react-native";
 
 const END_ID = "rest-end";
@@ -43,7 +43,8 @@ export async function scheduleRest(deadlineMs: number): Promise<void> {
     const trigger: TimestampTrigger = {
       type: TriggerType.TIMESTAMP,
       timestamp: deadlineMs,
-      alarmManager: { allowWhileIdle: true },
+      // alarme-despertador: dispara EXATO mesmo em Doze / bateria agressiva (Samsung).
+      alarmManager: { type: AlarmType.SET_ALARM_CLOCK },
     };
     await notifee.createTriggerNotification(
       {
