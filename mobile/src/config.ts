@@ -1,8 +1,8 @@
 // Versão/build instalada, mostrada no rodapé da tela inicial. BUILD_NUMBER é
 // incrementado a cada build; BUILD_DATE é a data. Assim você confirma a versão no app.
 export const APP_VERSION = "1.0.0";
-export const BUILD_NUMBER = 2;
-export const BUILD_DATE = "2026-12-06";
+export const BUILD_NUMBER = 3;
+export const BUILD_DATE = "2026-12-08";
 export const BUILD_INFO = `v${APP_VERSION} · build ${BUILD_NUMBER} · ${BUILD_DATE}`;
 
 // URL base da API. Defina EXPO_PUBLIC_API_URL no .env (ver .env.example).

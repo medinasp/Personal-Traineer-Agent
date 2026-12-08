@@ -23,7 +23,7 @@ import { Button } from "../ui/Button";
 import { Collapsible } from "../ui/Collapsible";
 import { ExerciseHistoryPanel } from "../ui/ExerciseHistoryPanel";
 import { RestTimer } from "../ui/RestTimer";
-import { formatDate, isSameLocalDay } from "../utils/date";
+import { formatDate } from "../utils/date";
 
 interface Row {
   reps: string;
@@ -68,9 +68,10 @@ export function ExerciseLogScreen({ route, navigation }: TodayScreenProps<"Exerc
 
   const session = useSession(sessionId);
 
-  // "ultima vez" derivado do historico (local-first): sessao mais recente que nao e hoje
+  // "ultima vez": sessao mais recente deste exercicio que NAO e a que estou editando
+  // (exclui por id, nao por dia: assim nunca mostra/sobrescreve a sessao atual).
   const history = useExerciseHistory(exerciseId, { limit: 50 });
-  const prior = (history.data ?? []).find((h) => !isSameLocalDay(h.performed_at));
+  const prior = (history.data ?? []).find((h) => h.session_id !== sessionId);
   const lastDate = prior?.performed_at ?? null;
   const lastMap = new Map((prior?.sets ?? []).map((l) => [l.set_number, l]));
 
